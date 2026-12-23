@@ -119,7 +119,7 @@ input,select{min-height:44px;font-size:16px;padding:0 10px;border:1px solid var(
 </main>
 </div>
 <div id="edit">
-  <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button id="eSave" class="on">Speichern</button><button id="eCancel">Abbrechen</button><button id="eDel">Song löschen</button><span style="flex:1"></span><span style="color:var(--mute);align-self:center">ChordPro: [Am]Text, {title: …}, {start_of_chorus}</span></div>
+  <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button id="eSave" class="on">Speichern</button><button id="eSaveGh">Speichern + GitHub</button><button id="eCancel">Abbrechen</button><button id="eDel">Song löschen</button><span style="flex:1"></span><span style="color:var(--mute);align-self:center">ChordPro: [Am]Text, {title: …}, {start_of_chorus}</span></div>
   <textarea id="eText" spellcheck="false"></textarea>
 </div>
 <input id="file" type="file" multiple accept=".cho,.chopro,.chordpro,.pro,.crd,.txt,text/plain" hidden>
@@ -247,12 +247,13 @@ function page(d){const v=$('view'),h=v.clientHeight*0.8,end=v.scrollTop+v.client
 function side(){
   const L=$('list'),B=$('sbar');for(const t of['Lib','Set','Cfg'])$('tab'+t).classList.toggle('on',S.tab===t.toLowerCase());
   if(S.tab==='lib'){
-    B.innerHTML='<input id="q" placeholder="Suchen" aria-label="Suchen"><button id="bImp">Datei</button><button id="bGh">GitHub</button><button id="bNew">Neu</button>';
+    const dn=S.songs.filter(x=>x.dirty).length;
+    B.innerHTML='<input id="q" placeholder="Suchen" aria-label="Suchen"><button id="bImp">Datei</button><button id="bGh">GitHub</button><button id="bNew">Neu</button>'+(dn?`<button id="bPush" class="on" style="flex:1 1 100%">● ${dn} Änderung${dn>1?'en':''} auf GitHub speichern</button>`:'');
     const q=(S._q||'').toLowerCase();$('q').value=S._q||'';
     const rows=S.songs.map(s=>({s,i:info(s)})).filter(x=>!q||(x.i.title+' '+x.i.artist).toLowerCase().includes(q)).sort((a,b)=>a.i.title.localeCompare(b.i.title,'de'));
-    L.innerHTML=rows.map(({s,i})=>`<div class="item${s.id===S.cur?' cur':''}"><div class="t" data-open="${esc(s.id)}"><b>${esc(i.title)}</b><small>${esc([i.artist,i.key].filter(Boolean).join(' · '))}</small></div><button data-add="${esc(s.id)}" title="Zur Setlist">+</button><button data-ed="${esc(s.id)}" title="Bearbeiten">✎</button></div>`).join('')||'<p style="padding:8px;color:var(--mute)">Keine Songs gefunden.</p>';
+    L.innerHTML=rows.map(({s,i})=>`<div class="item${s.id===S.cur?' cur':''}"><div class="t" data-open="${esc(s.id)}"><b>${esc(i.title)}${s.dirty?' <span title="Lokal geändert, nicht auf GitHub" style="color:var(--chord)">●</span>':''}</b><small>${esc([i.artist,i.key].filter(Boolean).join(' · '))}</small></div><button data-add="${esc(s.id)}" title="Zur Setlist">+</button><button data-ed="${esc(s.id)}" title="Bearbeiten">✎</button></div>`).join('')||'<p style="padding:8px;color:var(--mute)">Keine Songs gefunden.</p>';
     $('q').oninput=e=>{S._q=e.target.value;side();const q2=$('q');q2.focus();q2.setSelectionRange(q2.value.length,q2.value.length)};
-    $('bImp').onclick=()=>$('file').click();$('bGh').onclick=ghSync;$('bNew').onclick=()=>edit(null);
+    if($('bPush'))$('bPush').onclick=ghPushAll;$('bImp').onclick=()=>$('file').click();$('bGh').onclick=ghSync;$('bNew').onclick=()=>edit(null);
   }else if(S.tab==='set'){
     const st=S.sets.find(x=>x.id===S.set);
     B.innerHTML=`<select id="selSet" aria-label="Setlist"><option value="">Alle Songs (keine Setlist)</option>${S.sets.map(x=>`<option value="${esc(x.id)}"${x.id===S.set?' selected':''}>${esc(x.name)}</option>`).join('')}</select><button id="bSetNew">Neu</button>${st?'<button id="bSetRen">Umbenennen</button><button id="bSetDel">Löschen</button>':''}`;
@@ -277,7 +278,7 @@ function side(){
     <div class="row"><input id="ghO" placeholder="Benutzer" value="${esc(c.gh.owner)}" aria-label="GitHub-Benutzer"><input id="ghR" placeholder="Repository" value="${esc(c.gh.repo)}" aria-label="Repository"></div>
     <div class="row" style="margin-top:6px"><input id="ghB" placeholder="Branch" value="${esc(c.gh.branch)}" aria-label="Branch"><input id="ghP" placeholder="Ordner" value="${esc(c.gh.path)}" aria-label="Ordner"></div>
     <input id="ghT" type="password" autocomplete="off" placeholder="Zugriffstoken (nur für private Repositorys)" value="${esc(c.gh.token||'')}" aria-label="GitHub-Zugriffstoken" style="width:100%;margin-top:6px">
-    <p>Alle .cho/.chopro/.txt-Dateien im Ordner werden geladen. Für ein privates Repository ein Fine-grained Token mit nur Lesezugriff („Contents: Read“) auf dieses eine Repository eintragen. Es bleibt nur auf diesem Gerät gespeichert.</p>
+    <p>Alle .cho/.chopro/.txt-Dateien im Ordner werden geladen. Für ein privates Repository ein Fine-grained Token für dieses eine Repository eintragen. Zum Laden reicht „Contents: Read-only“, zum Speichern aus der App braucht es „Read and write“. Es bleibt nur auf diesem Gerät gespeichert.</p>
     <label>Google Drive</label>
     <p>Unter „Songs“ → „Datei“ öffnet sich die Dateiauswahl des Tablets. Dort Google Drive wählen und die Songdateien markieren.</p>
     <label>Sicherung</label>
@@ -304,24 +305,51 @@ for(const t of['Lib','Set','Cfg'])$('tab'+t).onclick=()=>{S.tab=t.toLowerCase();
 let editing=null;
 function edit(id){editing=id;const so=songById(id);$('eText').value=so?so.text:'{title: Neuer Song}\n{artist: }\n{key: G}\n\n{start_of_verse: Strophe}\n[G]Text mit [C]Akkorden\n{end_of_verse}';$('eDel').style.display=so?'':'none';$('eDel').textContent='Song löschen';delete $('eDel').dataset.sure;$('edit').classList.add('show');$('eText').focus()}
 $('eCancel').onclick=()=>$('edit').classList.remove('show');
-$('eSave').onclick=()=>{const t=$('eText').value;let so=songById(editing);if(so)so.text=t;else{so={id:uid(),text:t,tr:0};S.songs.push(so)}save();$('edit').classList.remove('show');open(so.id)};
+const eStore=()=>{const t=$('eText').value;let so=songById(editing);if(so){if(so.text!==t){so.text=t;so.dirty=true}}else{so={id:uid(),text:t,tr:0,dirty:true};S.songs.push(so)}save();$('edit').classList.remove('show');open(so.id);return so};
+$('eSave').onclick=()=>{eStore()};
+$('eSaveGh').onclick=async()=>{const so=eStore();if(!so.dirty&&so.sha){toast('Keine Änderungen');return}toast('Speichere auf GitHub …');try{await ghPut(so);side();toast('Auf GitHub gespeichert')}catch(e){toast('GitHub: '+e.message)}};
 $('eDel').onclick=()=>{const b=$('eDel');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Wirklich löschen?';return}S.songs=S.songs.filter(x=>x.id!==editing);for(const st of S.sets)st.items=st.items.filter(x=>x!==editing);if(S.cur===editing)S.cur=null;save();$('edit').classList.remove('show');render();side()};
 
 /* ---------- Import ---------- */
 function addText(name,text){const t=text.includes('{title')?text:`{title: ${name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ')}}\n`+text;
   const ti=parse(t).title.toLowerCase();const ex=S.songs.find(s=>parse(s.text).title.toLowerCase()===ti);
-  if(ex){ex.text=t;return 'upd'}S.songs.push({id:uid(),text:t,tr:0});return 'new'}
+  if(ex){if(ex.text!==t){ex.text=t;ex.dirty=true}return 'upd'}S.songs.push({id:uid(),text:t,tr:0,dirty:true});return 'new'}
 function splitMulti(name,text){return text.split(/\{\s*(?:new_song|ns)\s*\}/i).map(x=>x.trim()).filter(Boolean).map(x=>[name,x])}
 $('file').onchange=async e=>{let n=0,u=0;for(const f of e.target.files){for(const [nm,t] of splitMulti(f.name,await f.text())){addText(nm,t)==='new'?n++:u++}}
   e.target.value='';save();side();toast(`${n} neu, ${u} aktualisiert`);if(!S.cur&&S.songs[0])open(S.songs[0].id)};
+const ghBase=g=>`https://api.github.com/repos/${encodeURIComponent(g.owner)}/${encodeURIComponent(g.repo)}/contents/`;
+const ghEnc=p=>p.split('/').filter(Boolean).map(encodeURIComponent).join('/');
+const ghH=(g,a)=>({Accept:a,...(g.token?{Authorization:'Bearer '+g.token}:{})});
+const titleOf=t=>(parse(t).title||'').toLowerCase();
 async function ghSync(){const g=S.cfg.gh;if(!g.owner||!g.repo){S.tab='cfg';side();toast('Bitte zuerst das GitHub-Repository eintragen');return}
   toast('Lade aus GitHub …');
-  const H=a=>({Accept:a,...(g.token?{Authorization:'Bearer '+g.token}:{})});
-  try{const r=await fetch(`https://api.github.com/repos/${encodeURIComponent(g.owner)}/${encodeURIComponent(g.repo)}/contents/${(g.path||'').split('/').filter(Boolean).map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(g.branch||'main')}`,{headers:H('application/vnd.github+json')});
+  try{const r=await fetch(ghBase(g)+ghEnc(g.path||'')+`?ref=${encodeURIComponent(g.branch||'main')}`,{headers:ghH(g,'application/vnd.github+json'),cache:'no-store'});
     if(!r.ok)throw new Error('HTTP '+r.status+(r.status===404?' – Repository/Ordner nicht gefunden oder Token fehlt':''));const files=(await r.json()).filter(f=>f.type==='file'&&/\.(cho|chopro|chordpro|pro|crd|txt)$/i.test(f.name));
-    let n=0,u=0;for(const f of files){const fr=await fetch(f.url,{headers:H('application/vnd.github.raw')});if(!fr.ok)continue;addText(f.name,await fr.text())==='new'?n++:u++}
-    save();side();toast(`GitHub: ${n} neu, ${u} aktualisiert`)}
+    let n=0,u=0,k=0;
+    for(const f of files){
+      let so=S.songs.find(x=>x.path===f.path);
+      if(so&&so.sha===f.sha&&!so.dirty)continue;
+      const fr=await fetch(f.url,{headers:ghH(g,'application/vnd.github.raw'),cache:'no-store'});if(!fr.ok)continue;
+      let t=await fr.text();if(!t.includes('{title'))t=`{title: ${f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ')}}\n`+t;
+      if(!so)so=S.songs.find(x=>!x.path&&titleOf(x.text)===titleOf(t));
+      if(so&&so.dirty){k++;continue}
+      if(so){so.text=t;u++}else{so={id:uid(),text:t,tr:0};S.songs.push(so);n++}
+      so.path=f.path;so.sha=f.sha;so.dirty=false}
+    save();side();render();toast(`GitHub: ${n} neu, ${u} aktualisiert`+(k?`, ${k} übersprungen (lokal geändert – erst hochladen)`:''))}
   catch(e){toast('GitHub nicht erreichbar ('+e.message+'). In der Vorschau auf claude.ai ist das gesperrt – auf GitHub Pages geht es.')}}
+const b64=t=>{const by=new TextEncoder().encode(t);let s='';for(let i=0;i<by.length;i+=8192)s+=String.fromCharCode(...by.subarray(i,i+8192));return btoa(s)};
+const slug=t=>(t||'Song').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/[^\w\s-]/g,'').trim().replace(/\s+/g,'_').slice(0,60)||'Song';
+async function ghPut(so){const g=S.cfg.gh;if(!g.owner||!g.repo||!g.token)throw new Error('Repository oder Token fehlt (Optionen)');
+  const path=so.path||[g.path,slug(parse(so.text).title)+'.cho'].filter(Boolean).join('/');
+  const body={message:'Song aktualisiert: '+(parse(so.text).title||path),content:b64(so.text),branch:g.branch||'main'};if(so.sha)body.sha=so.sha;
+  const r=await fetch(ghBase(g)+ghEnc(path),{method:'PUT',headers:{...ghH(g,'application/vnd.github+json'),'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.status===409||r.status===422)throw new Error('auf GitHub inzwischen geändert oder Datei existiert schon – Song bitte prüfen');
+  if(r.status===403||r.status===401)throw new Error('Token hat keine Schreibrechte');
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const j=await r.json();so.path=j.content.path;so.sha=j.content.sha;so.dirty=false;save()}
+async function ghPushAll(){const list=S.songs.filter(x=>x.dirty);let ok=0;
+  for(const so of list){try{await ghPut(so);ok++}catch(e){toast(`„${parse(so.text).title}“: ${e.message}`);break}}
+  side();if(ok)toast(`${ok} Song${ok>1?'s':''} auf GitHub gespeichert`)}
 
 /* ---------- Metronom ---------- */
 let mRaf=null,mT0=0,mLast=-1,mMs=600;
