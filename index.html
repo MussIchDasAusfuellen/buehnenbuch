@@ -334,14 +334,14 @@ const titleOf=t=>(parse(t).title||'').toLowerCase();
 async function ghSync(){const g=S.cfg.gh;if(!g.owner||!g.repo){S.tab='cfg';side();toast('Bitte zuerst das GitHub-Repository eintragen');return}
   toast('Lade aus GitHub …');
   try{const r=await fetch(ghBase(g)+ghEnc(g.path||'')+`?ref=${encodeURIComponent(g.branch||'main')}`,{headers:ghH(g,'application/vnd.github+json'),cache:'no-store'});
-    if(!r.ok)throw new Error('HTTP '+r.status+(r.status===404?' – Repository/Ordner nicht gefunden oder Token fehlt':''));const files=(await r.json()).filter(f=>f.type==='file'&&/\.(cho|chopro|chordpro|pro|crd|txt)$/i.test(f.name)&&!/^zzz-delete_/i.test(f.name)&&!S.trash.some(x=>x.path===f.path));
+    if(!r.ok)throw new Error('HTTP '+r.status+(r.status===404?' – Repository/Ordner nicht gefunden oder Token fehlt':''));const list=await r.json(),all=new Set(list.map(f=>f.path)),files=list.filter(f=>f.type==='file'&&/\.(cho|chopro|chordpro|pro|crd|txt)$/i.test(f.name)&&!/^zzz-delete_/i.test(f.name)&&!S.trash.some(x=>x.path===f.path));
     let n=0,u=0,k=0;const nT=[],uT=[],kT=[],ids=[];
     for(const f of files){
       let so=S.songs.find(x=>x.path===f.path);
       if(so&&so.sha===f.sha&&!so.dirty)continue;
       const fr=await fetch(f.url,{headers:ghH(g,'application/vnd.github.raw'),cache:'no-store'});if(!fr.ok)continue;
       let t=await fr.text();if(!t.includes('{title'))t=`{title: ${f.name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ')}}\n`+t;
-      if(!so)so=S.songs.find(x=>!x.path&&titleOf(x.text)===titleOf(t));
+      if(!so)so=S.songs.find(x=>(!x.path||!all.has(x.path))&&titleOf(x.text)===titleOf(t));
       if(so&&so.dirty){k++;kT.push(info(so).title);continue}
       if(so){so.text=t;u++;uT.push(info(so).title)}else{so={id:uid(),text:t,tr:0};S.songs.push(so);n++;nT.push(info(so).title)}ids.push(so.id);
       so.path=f.path;so.sha=f.sha;so.dirty=false}
@@ -349,15 +349,19 @@ async function ghSync(){const g=S.cfg.gh;if(!g.owner||!g.repo){S.tab='cfg';side(
     S.newIds=ids;save();setNote(n||u||k?`GitHub geladen: ${n} neu, ${u} geändert`+(k?`, ${k} übersprungen`:'')+L(nT,'Neu')+L(uT,'Geändert')+L(kT,'Übersprungen, weil auf dem Tablet geändert – erst speichern'):'GitHub geladen: alles schon aktuell',ids);side();render()}
   catch(e){setNote('GitHub nicht erreichbar: '+esc(e.message));toast('GitHub nicht erreichbar ('+e.message+'). In der Vorschau auf claude.ai ist das gesperrt – auf GitHub Pages geht es.')}}
 const b64=t=>{const by=new TextEncoder().encode(t);let s='';for(let i=0;i<by.length;i+=8192)s+=String.fromCharCode(...by.subarray(i,i+8192));return btoa(s)};
-const slug=t=>(t||'Song').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/ß/g,'ss').replace(/[^\w\s-]/g,'').trim().replace(/\s+/g,'_').slice(0,60)||'Song';
+const clean=t=>(t||'').replace(/[\\/:*?"<>|'’`]/g,'').replace(/\s+/g,' ').trim().slice(0,70);
+const fname=so=>{const p=parse(so.text),t=clean(p.title)||'Song',a=clean(p.artist);return (a?t+' - '+a:t)+'.cho'};
 async function ghPut(so){const g=S.cfg.gh;if(!g.owner||!g.repo||!g.token)throw new Error('Repository oder Token fehlt (Optionen)');
-  const path=so.path||[g.path,slug(parse(so.text).title)+'.cho'].filter(Boolean).join('/');
-  const body={message:'Song aktualisiert: '+(parse(so.text).title||path),content:b64(so.text),branch:g.branch||'main'};if(so.sha)body.sha=so.sha;
-  const r=await fetch(ghBase(g)+ghEnc(path),{method:'PUT',headers:{...ghH(g,'application/vnd.github+json'),'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const dir=so.path?so.path.slice(0,so.path.lastIndexOf('/')+1):(g.path?g.path.replace(/\/+$/,'')+'/':''),path=dir+fname(so),ren=so.path&&so.sha&&so.path!==path;
+  const H={...ghH(g,'application/vnd.github+json'),'Content-Type':'application/json'};
+  const body={message:(ren?'Song umbenannt: ':'Song aktualisiert: ')+(parse(so.text).title||path),content:b64(so.text),branch:g.branch||'main'};if(so.sha&&!ren)body.sha=so.sha;
+  const r=await fetch(ghBase(g)+ghEnc(path),{method:'PUT',headers:H,body:JSON.stringify(body)});
   if(r.status===409||r.status===422)throw new Error('auf GitHub inzwischen geändert oder Datei existiert schon – Song bitte prüfen');
   if(r.status===403||r.status===401)throw new Error('Token hat keine Schreibrechte');
   if(!r.ok)throw new Error('HTTP '+r.status);
-  const j=await r.json();so.path=j.content.path;so.sha=j.content.sha;so.dirty=false;save()}
+  const j=await r.json();
+  if(ren){const d=await fetch(ghBase(g)+ghEnc(so.path),{method:'DELETE',headers:H,body:JSON.stringify({message:'Umbenannt in '+fname(so),sha:so.sha,branch:g.branch||'main'})});if(!d.ok&&d.status!==404)setNote('Alte Datei „'+esc(so.path)+'“ blieb auf GitHub stehen (HTTP '+d.status+')')}
+  so.path=j.content.path;so.sha=j.content.sha;so.dirty=false;save()}
 async function ghTrash(it){const g=S.cfg.gh;if(!g.owner||!g.repo||!g.token)throw new Error('Repository oder Token fehlt (Optionen)');
   const i=it.path.lastIndexOf('/'),dir=it.path.slice(0,i+1),name=it.path.slice(i+1);
   const H={...ghH(g,'application/vnd.github+json'),'Content-Type':'application/json'},br=g.branch||'main';
