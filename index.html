@@ -44,6 +44,15 @@ input,select{min-height:44px;font-size:16px;padding:0 10px;border:1px solid var(
 #main{display:flex;flex-direction:column;overflow:hidden}
 #top{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
 #top .grow{flex:1}
+#top{display:none}#main.tools #top{display:flex}
+#metro{display:flex;gap:8px;align-items:center;padding:8px 12px;border-bottom:1px solid var(--line)}
+#lamps{flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));align-items:center;justify-items:center;height:44px;cursor:pointer;border-radius:10px}
+#lamps i{display:block;height:36px;aspect-ratio:1;border-radius:50%;background:var(--panel);border:2px solid var(--line);transition:background .06s}
+#lamps i.on{background:var(--acc);border-color:var(--acc);box-shadow:0 0 14px var(--acc)}
+#lamps i.on:first-child{background:var(--chord);border-color:var(--chord);box-shadow:0 0 14px var(--chord)}
+#lamps.run i:not(.on){border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
+#bBpm{min-width:96px}#bBpm small{color:var(--mute)}#bBpm.on small{color:inherit}
+#bTools.on{background:var(--acc);color:var(--bg)}
 #keyshow{min-width:96px;text-align:center;font-weight:700}
 #view{flex:1;overflow:auto;padding:20px max(24px,env(safe-area-inset-right)) 40vh max(24px,env(safe-area-inset-left));scroll-behavior:auto}
 #hint{display:flex;justify-content:space-between;gap:12px;padding:6px 14px;border-top:1px solid var(--line);color:var(--mute);font-size:14px}
@@ -56,10 +65,17 @@ input,select{min-height:44px;font-size:16px;padding:0 10px;border:1px solid var(
   <div id="list"></div>
 </aside>
 <main id="main">
+  <div id="metro">
+    <button id="bSide" title="Seitenleiste ein/aus" aria-label="Seitenleiste">☰</button>
+    <div id="lamps" role="button" tabindex="0" title="Metronom starten/stoppen" aria-label="Metronom starten oder stoppen"><i></i><i></i><i></i><i></i></div>
+    <button id="bBpmDown" aria-label="Tempo langsamer">−</button>
+    <button id="bBpm" title="Metronom starten/stoppen"><b id="bpm">–</b><small> BPM</small></button>
+    <button id="bBpmUp" aria-label="Tempo schneller">+</button>
+    <button id="bTools" title="Bedienfeld ein/aus" aria-label="Bedienfeld ein- oder ausblenden">⚙</button>
+  </div>
   <div id="top">
-    <button id="bSide" title="Seitenleiste ein/aus">☰</button>
-    <button id="bPrevSong" title="Vorheriger Song">‹</button>
-    <button id="bNextSong" title="Nächster Song">›</button>
+    <button id="bPrevSong" title="Vorheriger Song">‹ Song</button>
+    <button id="bNextSong" title="Nächster Song">Song ›</button>
     <span class="grow"></span>
     <button id="bDown" title="Halbton tiefer">♭ −</button>
     <span id="keyshow">–</span>
@@ -141,7 +157,7 @@ Und [C]keiner merkt, wie [D]schnell es rennt
 {end_of_verse}
 
 {chorus}`;
-let S={songs:[],sets:[],cfg:{theme:'',fs:22,cols:false,mode:'page',next:['PageDown','ArrowDown','ArrowRight','Space','Enter'],prev:['PageUp','ArrowUp','ArrowLeft'],gh:{owner:'',repo:'',branch:'main',path:'songs',token:''},speed:30},cur:null,set:null,tab:'lib'};
+let S={songs:[],sets:[],cfg:{theme:'',fs:22,cols:false,mode:'page',next:['PageDown','ArrowDown','ArrowRight','Space','Enter'],prev:['PageUp','ArrowUp','ArrowLeft'],gh:{owner:'',repo:'',branch:'main',path:'songs',token:''},speed:30,tools:false},cur:null,set:null,tab:'lib'};
 try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(d)S={...S,...d,cfg:{...S.cfg,...d.cfg}}}catch(e){}
 if(!S.songs.length)S.songs.push({id:'demo',text:DEMO,tr:0});
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Speichern im Browser nicht möglich')}};
@@ -206,7 +222,7 @@ const info=so=>{const p=parse(so.text);return {title:p.title||'Ohne Titel',artis
 function render(){
   const v=$('view'),so=songById(S.cur);
   document.documentElement.style.setProperty('--fs',S.cfg.fs+'px');
-  if(!so){v.innerHTML='<div class="empty"><b>Kein Song gewählt</b>Wähle links einen Song oder importiere ChordPro-Dateien unter „Songs“.</div>';$('keyshow').textContent='–';hint();return}
+  if(!so){$('bpm').textContent='–';v.innerHTML='<div class="empty"><b>Kein Song gewählt</b>Wähle links einen Song oder importiere ChordPro-Dateien unter „Songs“.</div>';$('keyshow').textContent='–';hint();return}
   const p=parse(so.text),k=so.tr||0,nk=keyAfter(p.key,k),flat=FLATKEYS.has(nk)||(!p.key&&k<0);
   $('keyshow').textContent=(nk||'Tonart')+(k?` (${k>0?'+':''}${k})`:'');
   const line=l=>{if(l.note)return `<div class="note">${esc(l.note)}</div>`;
@@ -216,7 +232,7 @@ function render(){
   <div class="meta">${[p.artist,nk&&('Tonart '+nk+(k?' (Original '+p.key+')':'')),p.tempo&&(p.tempo+' BPM'),p.capo&&('Kapo '+p.capo)].filter(Boolean).map(esc).join(' · ')}</div>
   ${p.notes.map(n=>`<div class="note">${esc(n)}</div>`).join('')}
   <div class="body">${p.secs.map(s=>`<section class="sec ${s.type}">${s.label?`<div class="lab">${esc(s.label)}</div>`:''}${s.lines.map(line).join('')}</section>`).join('')}</div></article>`;
-  v.scrollTop=0;hint()}
+  v.scrollTop=0;hint();showBpm();if(mRaf){mT0=performance.now();mLast=-1}}
 function seq(){const st=S.sets.find(x=>x.id===S.set);return st?st.items.filter(songById):S.songs.map(x=>x.id)}
 function hint(){const q=seq(),i=q.indexOf(S.cur),st=S.sets.find(x=>x.id===S.set);
   $('pos').textContent=(st?st.name+' · ':'')+(i>=0?`${i+1} / ${q.length}`:'');
@@ -307,6 +323,28 @@ async function ghSync(){const g=S.cfg.gh;if(!g.owner||!g.repo){S.tab='cfg';side(
     save();side();toast(`GitHub: ${n} neu, ${u} aktualisiert`)}
   catch(e){toast('GitHub nicht erreichbar ('+e.message+'). In der Vorschau auf claude.ai ist das gesperrt – auf GitHub Pages geht es.')}}
 
+/* ---------- Metronom ---------- */
+let mRaf=null,mT0=0,mLast=-1,mMs=600;
+const lampEls=[...document.querySelectorAll('#lamps i')];
+function bpmOf(so){if(!so)return 100;if(so.bpm)return so.bpm;const t=parseFloat(parse(so.text).tempo);return t>=20&&t<=300?Math.round(t):100}
+function showBpm(){const b=bpmOf(songById(S.cur));mMs=60000/b;$('bpm').textContent=b}
+function mLoop(t){const b=Math.floor((t-mT0)/mMs)%4;
+  if(b!==mLast){lampEls.forEach((el,i)=>el.classList.toggle('on',i===b));mLast=b}
+  mRaf=requestAnimationFrame(mLoop)}
+function metro(on){if(on===undefined)on=!mRaf;
+  if(on&&!mRaf){mT0=performance.now();mLast=-1;mRaf=requestAnimationFrame(mLoop)}
+  else if(!on&&mRaf){cancelAnimationFrame(mRaf);mRaf=null;lampEls.forEach(el=>el.classList.remove('on'))}
+  $('lamps').classList.toggle('run',!!mRaf);$('bBpm').classList.toggle('on',!!mRaf)}
+function setBpm(d){const so=songById(S.cur);if(!so)return;so.bpm=Math.max(30,Math.min(260,bpmOf(so)+d));save();showBpm();if(mRaf){mT0=performance.now();mLast=-1}}
+let rep=null;
+for(const [id,d] of [['bBpmDown',-1],['bBpmUp',1]]){const b=$(id);
+  b.addEventListener('pointerdown',e=>{setBpm(d);let n=0;rep=setInterval(()=>{n++;setBpm(n>10?d*5:d)},n>10?150:220)});
+  for(const ev of['pointerup','pointerleave','pointercancel'])b.addEventListener(ev,()=>clearInterval(rep))}
+$('lamps').onclick=()=>metro();$('bBpm').onclick=()=>metro();
+$('lamps').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();metro()}};
+const applyTools=()=>{$('main').classList.toggle('tools',!!S.cfg.tools);$('bTools').classList.toggle('on',!!S.cfg.tools)};
+$('bTools').onclick=()=>{S.cfg.tools=!S.cfg.tools;save();applyTools()};
+
 /* ---------- Bedienung ---------- */
 const tr=d=>{const so=songById(S.cur);if(!so)return;so.tr=((so.tr||0)+d+18)%12-6;save();const y=$('view').scrollTop;render();$('view').scrollTop=y};
 $('bUp').onclick=()=>tr(1);$('bDown').onclick=()=>tr(-1);
@@ -334,7 +372,7 @@ async function wake(){try{await navigator.wakeLock?.request('screen')}catch(e){}
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wake()});
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!location.hostname.endsWith('claude.ai')&&!location.hostname.includes('claudeusercontent'))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 
-applyTheme();$('bCols').classList.toggle('on',S.cfg.cols);
+applyTheme();applyTools();$('bCols').classList.toggle('on',S.cfg.cols);
 if(!S.cur&&S.songs[0])S.cur=S.songs[0].id;
 side();render();wake();
 }
