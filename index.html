@@ -157,9 +157,9 @@ Und [C]keiner merkt, wie [D]schnell es rennt
 {end_of_verse}
 
 {chorus}`;
-let S={songs:[],sets:[],cfg:{theme:'',fs:22,cols:false,mode:'page',next:['PageDown','ArrowDown','ArrowRight','Space','Enter'],prev:['PageUp','ArrowUp','ArrowLeft'],gh:{owner:'',repo:'',branch:'main',path:'songs',token:''},speed:30,tools:false},cur:null,set:null,tab:'lib'};
+let S={songs:[],sets:[],cfg:{theme:'',fs:22,cols:false,mode:'page',next:['PageDown','ArrowDown','ArrowRight','Space','Enter'],prev:['PageUp','ArrowUp','ArrowLeft'],gh:{owner:'',repo:'',branch:'main',path:'songs',token:''},speed:30,tools:false},cur:null,set:null,tab:'lib',trash:[]};
 try{const d=JSON.parse(localStorage.getItem(KEY)||'null');if(d)S={...S,...d,cfg:{...S.cfg,...d.cfg}}}catch(e){}
-if(!S.songs.length)S.songs.push({id:'demo',text:DEMO,tr:0});
+if(!S.songs.length)S.songs.push({id:'demo',text:DEMO,tr:0});if(!Array.isArray(S.trash))S.trash=[];
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){toast('Speichern im Browser nicht möglich')}};
 const toast=m=>{const t=$('toast');t.textContent=m;t.classList.add('show');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2200)};
 const uid=()=>Math.random().toString(36).slice(2,10);
@@ -247,7 +247,7 @@ function page(d){const v=$('view'),h=v.clientHeight*0.8,end=v.scrollTop+v.client
 function side(){
   const L=$('list'),B=$('sbar');for(const t of['Lib','Set','Cfg'])$('tab'+t).classList.toggle('on',S.tab===t.toLowerCase());
   if(S.tab==='lib'){
-    const dn=S.songs.filter(x=>x.dirty).length;
+    const dn=S.songs.filter(x=>x.dirty).length+S.trash.length;
     B.innerHTML='<input id="q" placeholder="Suchen" aria-label="Suchen"><button id="bImp">Datei</button><button id="bGh">GitHub</button><button id="bNew">Neu</button>'+(dn?`<button id="bPush" class="on" style="flex:1 1 100%">● ${dn} Änderung${dn>1?'en':''} auf GitHub speichern</button>`:'');
     const q=(S._q||'').toLowerCase();$('q').value=S._q||'';
     const rows=S.songs.map(s=>({s,i:info(s)})).filter(x=>!q||(x.i.title+' '+x.i.artist).toLowerCase().includes(q)).sort((a,b)=>a.i.title.localeCompare(b.i.title,'de'));
@@ -308,7 +308,7 @@ $('eCancel').onclick=()=>$('edit').classList.remove('show');
 const eStore=()=>{const t=$('eText').value;let so=songById(editing);if(so){if(so.text!==t){so.text=t;so.dirty=true}}else{so={id:uid(),text:t,tr:0,dirty:true};S.songs.push(so)}save();$('edit').classList.remove('show');open(so.id);return so};
 $('eSave').onclick=()=>{eStore()};
 $('eSaveGh').onclick=async()=>{const so=eStore();if(!so.dirty&&so.sha){toast('Keine Änderungen');return}toast('Speichere auf GitHub …');try{await ghPut(so);side();toast('Auf GitHub gespeichert')}catch(e){toast('GitHub: '+e.message)}};
-$('eDel').onclick=()=>{const b=$('eDel');if(!b.dataset.sure){b.dataset.sure=1;b.textContent='Wirklich löschen?';return}S.songs=S.songs.filter(x=>x.id!==editing);for(const st of S.sets)st.items=st.items.filter(x=>x!==editing);if(S.cur===editing)S.cur=null;save();$('edit').classList.remove('show');render();side()};
+$('eDel').onclick=async()=>{const b=$('eDel');const so0=songById(editing);if(!b.dataset.sure){b.dataset.sure=1;b.textContent=so0&&so0.path?'Wirklich löschen? (auf GitHub als zzz-delete_ markiert)':'Wirklich löschen?';return}if(so0&&so0.path)S.trash.push({path:so0.path,sha:so0.sha,text:so0.text});S.songs=S.songs.filter(x=>x.id!==editing);for(const st of S.sets)st.items=st.items.filter(x=>x!==editing);if(S.cur===editing)S.cur=null;save();$('edit').classList.remove('show');render();side();if(S.trash.length&&S.cfg.gh.token)ghTrashAll(true)};
 
 /* ---------- Import ---------- */
 function addText(name,text){const t=text.includes('{title')?text:`{title: ${name.replace(/\.[^.]+$/,'').replace(/[_-]+/g,' ')}}\n`+text;
@@ -324,7 +324,7 @@ const titleOf=t=>(parse(t).title||'').toLowerCase();
 async function ghSync(){const g=S.cfg.gh;if(!g.owner||!g.repo){S.tab='cfg';side();toast('Bitte zuerst das GitHub-Repository eintragen');return}
   toast('Lade aus GitHub …');
   try{const r=await fetch(ghBase(g)+ghEnc(g.path||'')+`?ref=${encodeURIComponent(g.branch||'main')}`,{headers:ghH(g,'application/vnd.github+json'),cache:'no-store'});
-    if(!r.ok)throw new Error('HTTP '+r.status+(r.status===404?' – Repository/Ordner nicht gefunden oder Token fehlt':''));const files=(await r.json()).filter(f=>f.type==='file'&&/\.(cho|chopro|chordpro|pro|crd|txt)$/i.test(f.name));
+    if(!r.ok)throw new Error('HTTP '+r.status+(r.status===404?' – Repository/Ordner nicht gefunden oder Token fehlt':''));const files=(await r.json()).filter(f=>f.type==='file'&&/\.(cho|chopro|chordpro|pro|crd|txt)$/i.test(f.name)&&!/^zzz-delete_/i.test(f.name)&&!S.trash.some(x=>x.path===f.path));
     let n=0,u=0,k=0;
     for(const f of files){
       let so=S.songs.find(x=>x.path===f.path);
@@ -347,9 +347,21 @@ async function ghPut(so){const g=S.cfg.gh;if(!g.owner||!g.repo||!g.token)throw n
   if(r.status===403||r.status===401)throw new Error('Token hat keine Schreibrechte');
   if(!r.ok)throw new Error('HTTP '+r.status);
   const j=await r.json();so.path=j.content.path;so.sha=j.content.sha;so.dirty=false;save()}
+async function ghTrash(it){const g=S.cfg.gh;if(!g.owner||!g.repo||!g.token)throw new Error('Repository oder Token fehlt (Optionen)');
+  const i=it.path.lastIndexOf('/'),dir=it.path.slice(0,i+1),name=it.path.slice(i+1);
+  const H={...ghH(g,'application/vnd.github+json'),'Content-Type':'application/json'},br=g.branch||'main';
+  let np=dir+'zzz-delete_'+name,r=await fetch(ghBase(g)+ghEnc(np),{method:'PUT',headers:H,body:JSON.stringify({message:'Als gelöscht markiert: '+name,content:b64(it.text),branch:br})});
+  if(r.status===422){np=dir+'zzz-delete_'+Date.now()+'_'+name;r=await fetch(ghBase(g)+ghEnc(np),{method:'PUT',headers:H,body:JSON.stringify({message:'Als gelöscht markiert: '+name,content:b64(it.text),branch:br})})}
+  if(r.status===403||r.status===401)throw new Error('Token hat keine Schreibrechte');
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  if(it.sha){const d=await fetch(ghBase(g)+ghEnc(it.path),{method:'DELETE',headers:H,body:JSON.stringify({message:'Umbenannt in '+np.slice(i+1),sha:it.sha,branch:br})});
+    if(!d.ok&&d.status!==404)throw new Error('Original nicht entfernt (HTTP '+d.status+') – wurde es auf GitHub geändert?')}
+  S.trash=S.trash.filter(x=>x!==it);save()}
+async function ghTrashAll(quiet){let ok=0;for(const it of [...S.trash]){try{await ghTrash(it);ok++}catch(e){toast('Löschen auf GitHub: '+e.message);break}}side();if(ok&&quiet)toast('Auf GitHub als zzz-delete_ markiert');return ok}
 async function ghPushAll(){const list=S.songs.filter(x=>x.dirty);let ok=0;
-  for(const so of list){try{await ghPut(so);ok++}catch(e){toast(`„${parse(so.text).title}“: ${e.message}`);break}}
-  side();if(ok)toast(`${ok} Song${ok>1?'s':''} auf GitHub gespeichert`)}
+  for(const so of list){try{await ghPut(so);ok++}catch(e){toast(`„${parse(so.text).title}“: ${e.message}`);side();return}}
+  const t=await ghTrashAll(false);
+  side();if(ok||t)toast([ok&&`${ok} Song${ok>1?'s':''} gespeichert`,t&&`${t} als gelöscht markiert`].filter(Boolean).join(', '))}
 
 /* ---------- Metronom ---------- */
 let mRaf=null,mT0=0,mLast=-1,mMs=600;
