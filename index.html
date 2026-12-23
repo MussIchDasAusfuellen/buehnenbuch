@@ -241,7 +241,7 @@ function seq(){const st=S.sets.find(x=>x.id===S.set);return st?st.items.filter(s
 function hint(){const q=seq(),i=q.indexOf(S.cur),st=S.sets.find(x=>x.id===S.set);
   $('pos').textContent=(st?st.name+' · ':'')+(i>=0?`${i+1} / ${q.length}`:'');
   const n=q[i+1];$('nextUp').textContent=n?'Als Nächstes: '+info(songById(n)).title:(i>=0?'Ende der Liste':'')}
-function open(id){S.cur=id;save();render();side();notice();if(narrow())$('app').classList.remove('side')}
+function open(id){if(id!==S.cur)mBpm=null;S.cur=id;save();render();side();notice();if(narrow())$('app').classList.remove('side')}
 function step(d){const q=seq();let i=q.indexOf(S.cur);i=i<0?0:i+d;if(i<0||i>=q.length){toast(d>0?'Ende der Liste':'Anfang der Liste');return}open(q[i])}
 function page(d){const v=$('view'),h=v.clientHeight*0.8,end=v.scrollTop+v.clientHeight>=v.scrollHeight-4;
   if(d>0&&end){step(1);return}if(d<0&&v.scrollTop<=2){step(-1);requestAnimationFrame(()=>{v.scrollTop=v.scrollHeight});return}
@@ -375,9 +375,9 @@ async function ghPushAll(){const list=S.songs.filter(x=>x.dirty);let ok=0;
   side();if(ok||t)setNote('Auf GitHub gespeichert: '+[ok&&`${ok} Song${ok>1?'s':''}`,t&&`${t} als zzz-delete_ markiert`].filter(Boolean).join(', '))}
 
 /* ---------- Metronom ---------- */
-let mRaf=null,mT0=0,mLast=-1,mMs=600;
+let mRaf=null,mT0=0,mLast=-1,mMs=600,mBpm=null;for(const so of S.songs)delete so.bpm;
 const lampEls=[...document.querySelectorAll('#lamps i')];
-function bpmOf(so){if(!so)return 100;if(so.bpm)return so.bpm;const t=parseFloat(parse(so.text).tempo);return t>=20&&t<=300?Math.round(t):100}
+function bpmOf(so){if(!so)return 100;if(mBpm&&so.id===S.cur)return mBpm;const t=parseFloat(parse(so.text).tempo);return t>=20&&t<=300?Math.round(t):100}
 function showBpm(){const b=bpmOf(songById(S.cur));mMs=60000/b;$('bpm').textContent=b}
 function mLoop(t){const b=Math.floor((t-mT0)/mMs)%4;
   if(b!==mLast){lampEls.forEach((el,i)=>el.classList.toggle('on',i===b));mLast=b}
@@ -386,7 +386,7 @@ function metro(on){if(on===undefined)on=!mRaf;
   if(on&&!mRaf){mT0=performance.now();mLast=-1;mRaf=requestAnimationFrame(mLoop)}
   else if(!on&&mRaf){cancelAnimationFrame(mRaf);mRaf=null;lampEls.forEach(el=>el.classList.remove('on'))}
   $('lamps').classList.toggle('run',!!mRaf);$('bBpm').classList.toggle('on',!!mRaf)}
-function setBpm(d){const so=songById(S.cur);if(!so)return;so.bpm=Math.max(30,Math.min(260,bpmOf(so)+d));save();showBpm();if(mRaf){mT0=performance.now();mLast=-1}}
+function setBpm(d){const so=songById(S.cur);if(!so)return;mBpm=Math.max(30,Math.min(260,bpmOf(so)+d));showBpm();if(mRaf){mT0=performance.now();mLast=-1}}
 let rep=null;
 for(const [id,d] of [['bBpmDown',-1],['bBpmUp',1]]){const b=$(id);
   b.addEventListener('pointerdown',e=>{setBpm(d);let n=0;rep=setInterval(()=>{n++;setBpm(n>10?d*5:d)},n>10?150:220)});
