@@ -275,6 +275,8 @@ function side(){
     <div class="row"><button id="lNext">Taste „Vor“ lernen</button><button id="lPrev">Taste „Zurück“ lernen</button></div>
     <p>Vor: ${esc(c.next.join(', '))}<br>Zurück: ${esc(c.prev.join(', '))}</p>
     <button id="kReset">Tasten zurücksetzen</button>
+    <label>Display</label>
+    <p>Bleibt an, solange die App ge\u00f6ffnet ist: <b id="wakeSt">${wakeOk()}</b></p>
     <label>Automatisch scrollen</label>
     <input id="speed" type="range" min="5" max="120" value="${c.speed}" aria-label="Scroll-Tempo" style="width:100%">
     <p>Tempo: <span id="spv">${c.speed}</span> Pixel pro Sekunde</p>
@@ -430,8 +432,19 @@ addEventListener('keydown',e=>{if($('edit').classList.contains('show'))return;
     const d=dx<0?1:-1,q=seq(),i=q.indexOf(S.cur)+d;if(i<0||i>=q.length){toast(d>0?'Ende der Liste':'Anfang der Liste');return}
     auto(false);step(d);v.classList.remove('swl','swr');void v.offsetWidth;v.classList.add(d>0?'swl':'swr')},{passive:true});
   v.addEventListener('animationend',()=>v.classList.remove('swl','swr'))})();
-async function wake(){try{await navigator.wakeLock?.request('screen')}catch(e){}}
+/* ---------- Display anlassen ---------- */
+let wl=null,wv=null;
+function wakeVideo(){try{if(!wv){const c=document.createElement('canvas');c.width=c.height=2;const x=c.getContext('2d');let f=0;setInterval(()=>{x.fillStyle=(f++%2)?'#000':'#010101';x.fillRect(0,0,2,2)},1000);
+  wv=document.createElement('video');wv.muted=true;wv.playsInline=true;wv.setAttribute('playsinline','');wv.loop=true;wv.style.cssText='position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0';wv.srcObject=c.captureStream(1);document.body.appendChild(wv)}
+  wv.play().catch(()=>{})}catch(e){}}
+async function wake(){if(document.visibilityState!=='visible')return;
+  if('wakeLock' in navigator){if(wl&&!wl.released)return;try{wl=await navigator.wakeLock.request('screen');wl.addEventListener('release',()=>{wl=null;if(document.visibilityState==='visible')setTimeout(wake,300)});return}catch(e){}}
+  wakeVideo()}
+const wakeOk=()=>wl&&!wl.released?'aktiv':(wv&&!wv.paused?'aktiv (Ersatzmodus)':'noch nicht aktiv \u2013 einmal auf den Bildschirm tippen');
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')wake()});
+addEventListener('focus',wake);
+for(const ev of['pointerdown','keydown'])addEventListener(ev,()=>{if(!(wl&&!wl.released))wake()},{capture:true,passive:true});
+setInterval(()=>{if(!(wl&&!wl.released))wake()},30000);
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!location.hostname.endsWith('claude.ai')&&!location.hostname.includes('claudeusercontent')){let r=false;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(!r){r=true;location.reload()}});navigator.serviceWorker.register('sw.js').then(g=>g.update()).catch(()=>{})}}catch(e){}
 
 $('nPush').onclick=ghPushAll;
